@@ -1,10 +1,10 @@
-export default function Card({ card, isFlipped, disabled, onClick }) {
-  const faceUp = isFlipped || card.matched;
+export default function Card({ card, isFlipped, peeking, wrong, disabled, onClick }) {
+  const faceUp = isFlipped || card.matched || peeking;
 
   return (
     <button
       type="button"
-      className={`card ${faceUp ? "faceup" : ""} ${card.matched ? "matched" : ""}`}
+      className={`card ${faceUp ? "faceup" : ""} ${card.matched ? "matched" : ""} ${wrong ? "wrong" : ""}`}
       disabled={disabled || faceUp}
       aria-label={faceUp ? card.emoji : "Hidden card"}
       onClick={() => onClick(card.id)}

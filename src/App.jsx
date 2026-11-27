@@ -2,35 +2,60 @@ import { useEffect, useState } from "react";
 import Card from "./components/Card.jsx";
 import LevelPicker from "./components/LevelPicker.jsx";
 import Stats from "./components/Stats.jsx";
+import ThemePicker from "./components/ThemePicker.jsx";
+import WinDialog from "./components/WinDialog.jsx";
 import useLocalStorage from "./hooks/useLocalStorage.js";
-import { LEVELS, buildDeck, formatTime } from "./utils/game.js";
+import useSound from "./hooks/useSound.js";
+import { LEVELS, buildDeck, getStars, pointsFor } from "./utils/game.js";
+
+const PEEK_MS = 1500; // how long all cards are shown at the start of a game
 
 export default function App() {
   const [level, setLevel] = useState("easy");
-  const [cards, setCards] = useState(() => buildDeck("easy"));
+  const [theme, setTheme] = useState("animals");
+  const [cards, setCards] = useState(() => buildDeck("easy", "animals"));
   const [flipped, setFlipped] = useState([]); // ids of the cards currently face up
   const [moves, setMoves] = useState(0);
+  const [score, setScore] = useState(0);
+  const [combo, setCombo] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [started, setStarted] = useState(false);
-  const [bests, setBests] = useLocalStorage("memory-bests-v1", {});
+  const [peeking, setPeeking] = useState(true);
+  const [newBest, setNewBest] = useState(false);
+  const [bests, setBests] = useLocalStorage("memory-bests-v2", {});
+  const [muted, setMuted] = useLocalStorage("memory-muted", false);
 
+  const play = useSound(muted);
   const won = cards.length > 0 && cards.every((c) => c.matched);
-  const locked = flipped.length === 2; // block clicks while a mismatch is showing
+  const locked = flipped.length === 2 || peeking; // block clicks during a mismatch or the peek
 
-  function newGame(nextLevel = level) {
+  function newGame(nextLevel = level, nextTheme = theme) {
     setLevel(nextLevel);
-    setCards(buildDeck(nextLevel));
+    setTheme(nextTheme);
+    setCards(buildDeck(nextLevel, nextTheme));
     setFlipped([]);
     setMoves(0);
+    setScore(0);
+    setCombo(0);
     setSeconds(0);
     setStarted(false);
+    setNewBest(false);
+    setPeeking(true);
   }
 
   function handleFlip(id) {
     if (locked) return;
+    play("flip");
     setStarted(true);
     setFlipped((prev) => [...prev, id]);
   }
+
+  // Show every card for a moment at the start, then hide them.
+  useEffect(() => {
+    if (!peeking) return;
+    const timer = setTimeout(() => setPeeking(false), PEEK_MS);
+    return () => clearTimeout(timer);
+  }, [peeking]);
 
   // When two cards are face up, check whether they match.
   useEffect(() => {
@@ -40,12 +65,19 @@ export default function App() {
     setMoves((m) => m + 1);
 
     if (a.emoji === b.emoji) {
+      const nextCombo = combo + 1;
+      setCombo(nextCombo);
+      setScore((s) => s + pointsFor(nextCombo));
       setCards((prev) => prev.map((c) => (c.emoji === a.emoji ? { ...c, matched: true } : c)));
       setFlipped([]);
+      play("match");
       return;
     }
 
-    const timer = setTimeout(() => setFlipped([]), 800);
+    setCombo(0);
+    play("miss");
+    navigator.vibrate?.(80);
+    const timer = setTimeout(() => setFlipped([]), 900);
     return () => clearTimeout(timer);
   }, [flipped]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -56,55 +88,67 @@ export default function App() {
     return () => clearInterval(id);
   }, [started, won]);
 
-  // Save a new best score (fewest moves, then fastest time).
+  // On a win: play the fanfare and save the score if it beats the old best.
   useEffect(() => {
     if (!won) return;
-    setBests((prev) => {
-      const current = prev[level];
-      const better =
-        !current || moves < current.moves || (moves === current.moves && seconds < current.seconds);
-      return better ? { ...prev, [level]: { moves, seconds } } : prev;
-    });
+    play("win");
+    const current = bests[level];
+    if (!current || score > current.score) {
+      setNewBest(true);
+      setBests({ ...bests, [level]: { score, moves, seconds } });
+    }
   }, [won]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const { pairs, cols } = LEVELS[level];
+
   return (
-    <main className="app">
+    <main className="app" data-theme={theme}>
+      <button
+        type="button"
+        className="sound"
+        aria-label={muted ? "Turn sound on" : "Turn sound off"}
+        aria-pressed={!muted}
+        onClick={() => setMuted(!muted)}
+      >
+        {muted ? "🔇" : "🔊"}
+      </button>
+
       <header>
         <h1>Memory Match</h1>
-        <p>Flip two cards at a time and find every pair.</p>
+        <p>{peeking ? "Memorise the cards!" : "Find all the matching pairs!"}</p>
       </header>
 
-      <LevelPicker level={level} onChange={newGame} />
-      <Stats moves={moves} seconds={seconds} best={bests[level]} />
+      <ThemePicker theme={theme} onChange={(t) => newGame(level, t)} />
+      <LevelPicker level={level} onChange={(l) => newGame(l, theme)} />
+      <Stats score={score} moves={moves} seconds={seconds} best={bests[level]} combo={combo} />
 
-      <div className="board" style={{ "--cols": LEVELS[level].cols }}>
+      <div className="board" style={{ "--cols": cols }}>
         {cards.map((card) => (
           <Card
             key={card.id}
             card={card}
             isFlipped={flipped.includes(card.id)}
+            peeking={peeking}
+            wrong={flipped.length === 2 && flipped.includes(card.id)}
             disabled={locked || won}
             onClick={handleFlip}
           />
         ))}
       </div>
 
-      <button type="button" className="restart" onClick={() => newGame()}>
-        Restart game
+      <button type="button" className="btn" onClick={() => newGame()}>
+        New game
       </button>
 
       {won && (
-        <div className="win" role="dialog" aria-modal="true" aria-labelledby="win-title">
-          <div className="win-box">
-            <h2 id="win-title">You cleared the board</h2>
-            <p>
-              {moves} moves in {formatTime(seconds)}.
-            </p>
-            <button type="button" className="restart" onClick={() => newGame()} autoFocus>
-              Play again
-            </button>
-          </div>
-        </div>
+        <WinDialog
+          stars={getStars(moves, pairs)}
+          score={score}
+          moves={moves}
+          seconds={seconds}
+          newBest={newBest}
+          onPlayAgain={() => newGame()}
+        />
       )}
     </main>
   );

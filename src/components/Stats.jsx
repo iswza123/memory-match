@@ -1,20 +1,29 @@
 import { formatTime } from "../utils/game.js";
 
-export default function Stats({ moves, seconds, best }) {
+export default function Stats({ score, moves, seconds, best, combo }) {
   return (
-    <div className="stats" aria-live="polite">
-      <div>
+    <section className="stats" aria-label="Game stats">
+      <div className="stat">
+        <span>Score</span>
+        <strong>{score}</strong>
+      </div>
+      <div className="stat">
         <span>Moves</span>
         <strong>{moves}</strong>
       </div>
-      <div>
+      <div className="stat">
         <span>Time</span>
         <strong>{formatTime(seconds)}</strong>
       </div>
-      <div>
+      <div className="stat">
         <span>Best</span>
-        <strong>{best ? `${best.moves} moves` : "–"}</strong>
+        <strong>{best ? best.score : "–"}</strong>
       </div>
-    </div>
+      {combo >= 2 && (
+        <div className="combo" aria-live="polite">
+          🔥 {combo} in a row!
+        </div>
+      )}
+    </section>
   );
 }
